@@ -10,4 +10,6 @@ data class TunnelsUiState(
     val isPingEnabled: Boolean = false,
     val showPingStats: Boolean = false,
     val isLoading: Boolean = true,
+    val tunnelFilter: String = "",
+    val isSearchActive: Boolean = false,
 )

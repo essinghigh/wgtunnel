@@ -35,6 +35,7 @@ import io.ktor.client.statement.bodyAsText
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -64,20 +65,36 @@ class SharedAppViewModel(
 
     val globalSideEffect = globalEffectRepository.flow
 
+    private val _tunnelFilter = MutableStateFlow("")
+    private val _isSearchActive = MutableStateFlow(false)
+
     val tunnelsUiState =
         combine(
                 tunnelRepository.userTunnelsFlow,
                 monitoringSettingsRepository.flow,
                 tunnelManager.activeTunnels,
                 selectedTunnelsRepository.flow,
-            ) { tunnels, monitoringSettings, activeTuns, selectedTuns ->
+                _tunnelFilter,
+                _isSearchActive,
+            ) { flows ->
+                val tunnels = flows[0] as List<TunnelConfig>
+                val monitoringSettings = flows[1] as com.zaneschepke.wireguardautotunnel.domain.model.MonitoringSettings
+                val activeTuns = flows[2] as Map<Int, com.zaneschepke.wireguardautotunnel.domain.state.TunnelState>
+                val selectedTuns = flows[3] as List<TunnelConfig>
+                val tunnelFilter = flows[4] as String
+                val isSearchActive = flows[5] as Boolean
+
                 TunnelsUiState(
-                    tunnels = tunnels,
+                    tunnels =
+                        if (tunnelFilter.isBlank()) tunnels
+                        else tunnels.filter { it.name.contains(tunnelFilter, ignoreCase = true) },
                     isPingEnabled = monitoringSettings.isPingEnabled,
                     showPingStats = monitoringSettings.showDetailedPingStats,
                     activeTunnels = activeTuns,
                     selectedTunnels = selectedTuns,
                     isLoading = false,
+                    tunnelFilter = tunnelFilter,
+                    isSearchActive = isSearchActive,
                 )
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), TunnelsUiState())
@@ -287,6 +304,13 @@ class SharedAppViewModel(
                     }
                 postSideEffect(GlobalSideEffect.Toast(message))
             }
+    }
+
+    fun onTunnelFilterChange(filter: String) = intent { _tunnelFilter.value = filter }
+
+    fun onToggleSearch() = intent {
+        if (_isSearchActive.value) _tunnelFilter.value = ""
+        _isSearchActive.value = !_isSearchActive.value
     }
 
     fun toggleSelectAllTunnels() = intent {

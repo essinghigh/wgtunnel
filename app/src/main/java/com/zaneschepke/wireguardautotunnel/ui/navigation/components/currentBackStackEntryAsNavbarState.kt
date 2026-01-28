@@ -2,6 +2,8 @@ package com.zaneschepke.wireguardautotunnel.ui.navigation.components
 
 import android.os.Build
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -10,13 +12,24 @@ import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zaneschepke.wireguardautotunnel.R
 import com.zaneschepke.wireguardautotunnel.ui.navigation.NavController
 import com.zaneschepke.wireguardautotunnel.ui.navigation.Route
@@ -36,8 +49,9 @@ fun currentRouteAsNavbarState(
 ): State<NavbarState> {
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+    val tunnelsUiState by sharedViewModel.tunnelsUiState.collectAsStateWithLifecycle()
 
-    return remember(route, globalState) {
+    return remember(route, globalState, tunnelsUiState) {
         derivedStateOf {
             when (route) {
                 AdvancedAutoTunnel ->
@@ -365,32 +379,83 @@ fun currentRouteAsNavbarState(
                     )
                 }
                 Tunnels -> {
-                    NavbarState(
-                        topTitle = context.getString(R.string.tunnels),
-                        topTrailing = {
-                            when (globalState.selectedTunnelCount) {
-                                0 ->
-                                    Row {
-                                        IconButton(onClick = { navController.push(Sort) }) {
-                                            Icon(
-                                                Icons.AutoMirrored.Rounded.Sort,
-                                                stringResource(R.string.sort),
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                sharedViewModel.postSideEffect(
-                                                    LocalSideEffect.Sheet.ImportTunnels
+                    if (tunnelsUiState.isSearchActive) {
+                        NavbarState(
+                            topLeading = {
+                                IconButton(onClick = { sharedViewModel.onToggleSearch() }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        stringResource(R.string.back),
+                                    )
+                                }
+                            },
+                            topTitleContent = {
+                                val focusRequester = remember { FocusRequester() }
+                                LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                                TextField(
+                                    value = tunnelsUiState.tunnelFilter,
+                                    onValueChange = { sharedViewModel.onTunnelFilterChange(it) },
+                                    placeholder = { Text(context.getString(R.string.search)) },
+                                    singleLine = true,
+                                    colors =
+                                        TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = Color.Transparent,
+                                            unfocusedIndicatorColor = Color.Transparent,
+                                        ),
+                                    keyboardOptions =
+                                        KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions =
+                                        KeyboardActions(onSearch = { keyboardController?.hide() }),
+                                    modifier = Modifier.focusRequester(focusRequester),
+                                )
+                            },
+                            topTrailing = {
+                                if (tunnelsUiState.tunnelFilter.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { sharedViewModel.onTunnelFilterChange("") }
+                                    ) {
+                                        Icon(Icons.Rounded.Close, stringResource(R.string.cancel))
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        NavbarState(
+                            topTitle = context.getString(R.string.tunnels),
+                            topTrailing = {
+                                when (globalState.selectedTunnelCount) {
+                                    0 ->
+                                        Row {
+                                            IconButton(
+                                                onClick = { sharedViewModel.onToggleSearch() }
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Search,
+                                                    stringResource(R.string.search),
                                                 )
                                             }
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Add,
-                                                stringResource(R.string.add_tunnel),
-                                            )
+                                            IconButton(onClick = { navController.push(Sort) }) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Rounded.Sort,
+                                                    stringResource(R.string.sort),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    sharedViewModel.postSideEffect(
+                                                        LocalSideEffect.Sheet.ImportTunnels
+                                                    )
+                                                }
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Add,
+                                                    stringResource(R.string.add_tunnel),
+                                                )
+                                            }
                                         }
-                                    }
-                                else ->
+                                    else ->
                                     Row {
                                         IconButton(
                                             onClick = {
@@ -404,9 +469,6 @@ fun currentRouteAsNavbarState(
                                                 stringResource(R.string.select_all),
                                             )
                                         }
-                                        // due to permissions, and SAF issues on TV, not support
-                                        // less than Android
-                                        // 10
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                             IconButton(
                                                 onClick = {
@@ -449,10 +511,11 @@ fun currentRouteAsNavbarState(
                                             )
                                         }
                                     }
-                            }
-                        },
-                        showBottomItems = true,
-                    )
+                                }
+                            },
+                            showBottomItems = true,
+                        )
+                    }
                 }
                 WifiDetectionMethod ->
                     NavbarState(
